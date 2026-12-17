@@ -21,6 +21,7 @@ import { EventEmitterModule } from '@nestjs/event-emitter'
 import { HealthModule } from './health/health.module'
 import { DeviceLinksModule } from './device-links/device-links.module'
 import { AppConnectionsModule } from './app-connections/app-connections.module'
+import { WakeModule } from './wake/wake.module'
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { AppConnectionsModule } from './app-connections/app-connections.module'
     HealthModule,
     DeviceLinksModule,
     AppConnectionsModule,
+    WakeModule,
   ],
   controllers: [],
   providers: [
