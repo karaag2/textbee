@@ -76,6 +76,13 @@ services:
       # Turnstile : clé secrète de TEST Cloudflare (passe toujours ; l'API logue un avertissement)
       - key: CLOUDFLARE_TURNSTILE_SECRET_KEY
         value: 1x0000000000000000000000000000000AA
+      # File SMS pour la route /api/v1/wake (connexion Mongo dédiée, isolée de la base textbee)
+      - key: WAKE_MONGO_URI
+        sync: false
+      - key: WAKE_USER_EMAIL
+        sync: false
+      - key: WAKE_COLLECTION_NAME
+        value: sms
 
   # Tableau de bord Next.js. Runtime Node (et non Docker) : les NEXT_PUBLIC_* sont
   # figées au build, et le Dockerfile web ne les reçoit pas (pas d'ARG).
