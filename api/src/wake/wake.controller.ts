@@ -1,25 +1,47 @@
-import { Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common'
+import { timingSafeEqual } from 'crypto'
+import {
+  Controller,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Post,
+  UnauthorizedException,
+} from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { ApiExcludeController } from '@nestjs/swagger'
-import { SkipThrottle } from '@nestjs/throttler'
 import { WakeService } from './wake.service'
 
 @ApiExcludeController()
-@SkipThrottle()
 @Controller('wake')
 export class WakeController {
-  constructor(private readonly wakeService: WakeService) {}
+  constructor(
+    private readonly wakeService: WakeService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  wakePost(): { status: string } {
+  wake(@Headers('x-wake-secret') providedSecret?: string): { status: string } {
+    this.assertAuthorized(providedSecret)
     this.wakeService.triggerDrain()
     return { status: 'ok' }
   }
 
-  @Get()
-  @HttpCode(HttpStatus.OK)
-  wakeGet(): { status: string } {
-    this.wakeService.triggerDrain()
-    return { status: 'ok' }
+  private assertAuthorized(providedSecret?: string): void {
+    const expectedSecret = this.configService.get<string>('WAKE_SECRET')?.trim()
+    if (!expectedSecret) {
+      return
+    }
+    if (!providedSecret) {
+      throw new UnauthorizedException()
+    }
+    const expectedBuffer = Buffer.from(expectedSecret)
+    const providedBuffer = Buffer.from(providedSecret)
+    if (
+      expectedBuffer.length !== providedBuffer.length ||
+      !timingSafeEqual(expectedBuffer, providedBuffer)
+    ) {
+      throw new UnauthorizedException()
+    }
   }
 }
