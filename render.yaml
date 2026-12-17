@@ -1,0 +1,118 @@
+# Blueprint Render pour le POC TextBee (serveur auto-hébergé).
+# À placer à la racine de TON fork de textbee/textbee (ex-vernu/textbee), à côté de api/ et web/.
+# Les valeurs `sync: false` sont demandées par Render au moment de la création (jamais commitées).
+# Les valeurs `generateValue: true` sont tirées au hasard par Render (jamais commitées non plus).
+#
+# Ordre de mise en place (détail dans MISE-EN-PLACE.md) :
+#   1. MongoDB Atlas (M0 gratuit) : Render ne propose pas Mongo -> préparer MONGO_URI.
+#   2. Firebase : projet + compte de service (FIREBASE_*) + appli Android `com.vernu.sms`.
+#   3. Corriger les URL *.onrender.com ci-dessous avec les noms de services choisis.
+#   4. Render > New > Blueprint sur le fork, saisir les valeurs `sync: false`.
+#   5. Vérifier /api/v1/health, créer le compte dans le tableau de bord.
+#   6. Recompiler l'APK avec l'URL de l'API (elle est figée dans l'application).
+#
+# Source : dépôt textbee/textbee (api/.env.example, web/.env.example, api/src/main.ts,
+# docker-compose.yaml) et https://textbee.dev/docs/self-hosting, lus le 17/12/2026.
+
+services:
+  # Redis : files Bull de l'API. Le contrôle /api/v1/health renvoie 503 sans Redis.
+  - type: keyvalue
+    name: hayat-textbee-redis
+    plan: free
+    maxmemoryPolicy: noeviction # Bull ne doit pas perdre ses tâches
+    ipAllowList: [] # accès interne uniquement
+
+  # API NestJS (Dockerfile officiel, Node 24)
+  - type: web
+    name: hayat-textbee-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: ./api
+    healthCheckPath: /api/v1/health
+    envVars:
+      # Le Dockerfile fixe PORT=300 (coquille) : on l'écrase. Le code lit PORT, sinon 3001.
+      - key: PORT
+        value: "3001"
+      # MongoDB externe (Atlas), avec le nom de base, ex. .../textbee?retryWrites=true&w=majority
+      - key: MONGO_URI
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: hayat-textbee-redis
+          property: connectionString
+      # Obligatoire : l'API refuse de démarrer si vide ou valeur d'exemple
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRATION
+        value: 60d
+      # Envoi direct par FCM, sans file Redis (les messages programmés exigent `true`)
+      - key: USE_SMS_QUEUE
+        value: "false"
+      # URL publiques (liens et redirections). À CORRIGER si Render ajoute un suffixe au nom.
+      - key: APP_PUBLIC_URL
+        value: https://hayat-textbee-web.onrender.com
+      - key: FRONTEND_URL
+        value: https://hayat-textbee-web.onrender.com
+      - key: API_PUBLIC_URL
+        value: https://hayat-textbee-api.onrender.com
+      # Firebase : champs du JSON du compte de service (Paramètres > Comptes de service)
+      - key: FIREBASE_PROJECT_ID # project_id
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY_ID # private_key_id
+        sync: false
+      - key: FIREBASE_PRIVATE_KEY # private_key, avec ses \n tels quels (le code les convertit)
+        sync: false
+      - key: FIREBASE_CLIENT_EMAIL # client_email
+        sync: false
+      - key: FIREBASE_CLIENT_ID # client_id
+        sync: false
+      - key: FIREBASE_CLIENT_C509_CERT_URL # client_x509_cert_url
+        sync: false
+      # SMTP volontairement absent pour le POC : l'inscription marche sans,
+      # mais l'e-mail de vérification ne part pas. Or l'envoi de SMS exige un
+      # e-mail vérifié : le marquer à la main dans Atlas (voir MISE-EN-PLACE.md).
+      # Appairage du téléphone par QR code / clé API (connexion par code désactivée).
+      - key: DEVICE_LINKS_ENABLED
+        value: "false"
+      # Render place un proxy devant le service : valeur par défaut du code (1). À vérifier.
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      # Turnstile : clé secrète de TEST Cloudflare (passe toujours ; l'API logue un avertissement)
+      - key: CLOUDFLARE_TURNSTILE_SECRET_KEY
+        value: 1x0000000000000000000000000000000AA
+
+  # Tableau de bord Next.js. Runtime Node (et non Docker) : les NEXT_PUBLIC_* sont
+  # figées au build, et le Dockerfile web ne les reçoit pas (pas d'ARG).
+  - type: web
+    name: hayat-textbee-web
+    runtime: node
+    plan: free
+    rootDir: web
+    buildCommand: >-
+      npx --yes pnpm@9.14.2 install --frozen-lockfile &&
+      npx --yes pnpm@9.14.2 build &&
+      cp -r public .next/standalone/ &&
+      cp -r .next/static .next/standalone/.next/
+    startCommand: node .next/standalone/server.js
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Le serveur standalone écoute sur HOSTNAME : forcer toutes les interfaces
+      - key: HOSTNAME
+        value: 0.0.0.0
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      # Lues AU BUILD : après correction, redéployer avec « Clear build cache & deploy »
+      - key: NEXT_PUBLIC_API_BASE_URL
+        value: https://hayat-textbee-api.onrender.com/api/v1
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://hayat-textbee-web.onrender.com
+      - key: NEXTAUTH_URL
+        value: https://hayat-textbee-web.onrender.com
+      - key: NEXTAUTH_SECRET
+        generateValue: true
+      # Turnstile : clé de site de TEST Cloudflare
+      - key: NEXT_PUBLIC_TURNSTILE_SITE_KEY
+        value: 1x00000000000000000000AA
