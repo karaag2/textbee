@@ -15,13 +15,6 @@
 # docker-compose.yaml) et https://textbee.dev/docs/self-hosting, lus le 17/12/2026.
 
 services:
-  # Redis : files Bull de l'API. Le contrôle /api/v1/health renvoie 503 sans Redis.
-  - type: keyvalue
-    name: hayat-textbee-redis
-    plan: free
-    maxmemoryPolicy: noeviction # Bull ne doit pas perdre ses tâches
-    ipAllowList: [] # accès interne uniquement
-
   # API NestJS (Dockerfile officiel, Node 24)
   - type: web
     name: hayat-textbee-api
@@ -37,11 +30,12 @@ services:
       # MongoDB externe (Atlas), avec le nom de base, ex. .../textbee?retryWrites=true&w=majority
       - key: MONGO_URI
         sync: false
+      # Redis partagé (Render gratuit limite à 1 Key Value par espace de travail) : base /1 dédiée
       - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: hayat-textbee-redis
-          property: connectionString
+        sync: false
+      # Heartbeat téléphone espacé à 4 h pour laisser le service dormir sur Render gratuit
+      - key: PERIODIC_JOB_MINUTES
+        value: "240"
       # Obligatoire : l'API refuse de démarrer si vide ou valeur d'exemple
       - key: JWT_SECRET
         generateValue: true
