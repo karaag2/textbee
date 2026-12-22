@@ -3,6 +3,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common'
@@ -45,12 +46,15 @@ const PERMANENT_MESSAGE_ERROR_PATTERNS = [
 type DispatchOutcome = 'sent' | 'retryable' | 'permanent_failed' | 'abort_run'
 
 @Injectable()
-export class WakeService implements OnModuleInit, OnModuleDestroy {
+export class WakeService
+  implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(WakeService.name)
   private draining = false
   private rerunRequested = false
   private stopping = false
   private activeDrainPromise: Promise<void> | null = null
+  private retryTimer: NodeJS.Timeout | undefined
 
   constructor(
     private readonly configService: ConfigService,
@@ -74,8 +78,13 @@ export class WakeService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  onApplicationBootstrap(): void {
+    this.triggerDrain()
+  }
+
   async onModuleDestroy(): Promise<void> {
     this.stopping = true
+    clearTimeout(this.retryTimer)
     this.rerunRequested = false
     if (this.activeDrainPromise) {
       await this.activeDrainPromise.catch(() => undefined)
@@ -248,7 +257,19 @@ export class WakeService implements OnModuleInit, OnModuleDestroy {
       TRANSIENT_RETRY_DELAY_MS,
       errorMessage,
     )
+    this.scheduleRetry()
     return 'retryable'
+  }
+
+  private scheduleRetry(): void {
+    clearTimeout(this.retryTimer)
+    if (this.stopping) {
+      return
+    }
+    this.retryTimer = setTimeout(
+      () => this.triggerDrain(),
+      TRANSIENT_RETRY_DELAY_MS,
+    )
   }
 
   private async markSentWithRetry(
